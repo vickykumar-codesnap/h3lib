@@ -1,5 +1,5 @@
 {% set name = "h3lib" %}
-{% set version = "0.2.0" %}
+{% set version = "0.2.1" %}
 
 package:
   name: {{ name|lower }}
@@ -8,7 +8,7 @@ package:
 source:
   # Published to PyPI as h3lib-0.2.0.tar.gz (sdist).
   url: https://pypi.org/packages/source/{{ name[0] }}/{{ name }}/{{ name }}-{{ version }}.tar.gz
-  sha256: 623cc69556f08765b32d0ec73d958a0e45ec4b1c92cd295f03c2452252ac50fc
+  sha256: 0164aa3f0bda64df603fe28f7662cc55ebc67fd8968db29bcf25eca2ec5cdbe9
 
 build:
   noarch: python
