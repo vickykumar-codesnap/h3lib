@@ -1,0 +1,52 @@
+{% set name = "h3lib" %}
+{% set version = "0.2.0" %}
+
+package:
+  name: {{ name|lower }}
+  version: {{ version }}
+
+source:
+  # Published to PyPI as h3lib-0.2.0.tar.gz (sdist).
+  url: https://pypi.org/packages/source/{{ name[0] }}/{{ name }}/{{ name }}-{{ version }}.tar.gz
+  sha256: 623cc69556f08765b32d0ec73d958a0e45ec4b1c92cd295f03c2452252ac50fc
+
+build:
+  noarch: python
+  script: {{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  number: 0
+
+requirements:
+  host:
+    - python >=3.10
+    - pip
+    - setuptools >=68
+    - wheel
+  run:
+    - python >=3.10
+    - h3 >=4.0.0
+    - duckdb >=1.0.0
+
+test:
+  imports:
+    - h3lib
+    - h3lib.integrations.mongodb
+  commands:
+    - python -c "import h3lib; from h3lib.integrations.mongodb import MongoH3, H3StorageConfig; assert h3lib.__version__ == '{{ version }}'"
+  requires:
+    - pip
+
+about:
+  home: https://github.com/vickykumar7125/h3lib
+  summary: H3 geospatial indexing SDK with pluggable stores and optional cache
+  description: |
+    Python geospatial indexing SDK built on Uber H3, with pluggable storage
+    backends (SQLite, DuckDB, PostgreSQL, MySQL, MongoDB) and an optional cache.
+    Includes a client-side MongoDB H3 integration (h3lib.integrations.mongodb).
+  license: MIT
+  license_file: LICENSE
+  doc_url: https://vickykumar7125.github.io/h3lib/
+  dev_url: https://github.com/vickykumar7125/h3lib
+
+extra:
+  recipe-maintainers:
+    - vickykumar7125

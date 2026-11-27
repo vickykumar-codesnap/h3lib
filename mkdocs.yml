@@ -79,6 +79,7 @@ nav:
       - Examples: examples.md
   - Project:
       - Changelog: changelog.md
+      - Release guide: release.md
 
 extra:
   social:
