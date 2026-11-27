@@ -1,14 +1,20 @@
-# Core (defaults: SQLite stdlib + DuckDB)
+# h3lib dependencies (consolidated).
+# Install everything:            pip install -r requirements.txt
+# Core only:                     pip install -e .
+# Optional DB backends:          pip install -e ".[postgres]" ".[mysql]" ".[mongo]" ".[redis]"
+# Docs site:                     pip install -r requirements.txt  (docs section below)
+
+# --- Core (defaults: SQLite stdlib + DuckDB) ---
 h3>=4.0.0
 duckdb>=1.0.0
 
-# Optional extras — install as needed:
-#   pip install -e ".[postgres]"
-#   pip install -e ".[mysql]"
-#   pip install -e ".[mongo]"
-#   pip install -e ".[redis]"
-#   pip install -e ".[all]"
-# psycopg[binary]>=3.1.0
-# pymysql>=1.1.0
-# pymongo>=4.6.0
-# redis>=5.0.0
+# --- Optional database backends ---
+psycopg[binary]>=3.1.0
+pymysql>=1.1.0
+pymongo>=4.6.0
+redis>=5.0.0
+
+# --- Docs site (MkDocs Material) ---
+mkdocs>=1.6.0
+mkdocs-material>=9.5.0
+pymdown-extensions>=10.0.0

@@ -10,7 +10,6 @@ explain how to install them.
 
 from h3lib import ExtensionError, open_client
 
-
 DSN = "postgresql://postgres:postgres@localhost:5432/h3lib"
 
 

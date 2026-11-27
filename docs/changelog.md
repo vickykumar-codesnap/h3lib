@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- MongoDB H3 integration (`h3lib[mongodb]`): client-side H3 layer with
+  multi-resolution indexes, radius/polygon/neighbor/parent queries, native
+  aggregation builders, and sync/async facades (`MongoH3`, `MongoH3Async`).
+  Independent of the PostgreSQL integration. See the MongoDB H3 guide.
+- Consistent `PostgresH3` facade over the existing PostgreSQL store.
+- MongoDB H3 benchmark script (`scripts/benchmark_mongodb_h3.py`).
+
 ## 0.1.0
 
 Initial public release.

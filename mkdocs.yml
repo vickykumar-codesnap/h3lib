@@ -71,6 +71,7 @@ nav:
       - Spatial queries: queries.md
       - Analytics: analytics.md
       - Stores: stores.md
+      - MongoDB H3: mongodb-h3.md
       - Cache: cache.md
       - Docker backends: docker.md
   - Reference:

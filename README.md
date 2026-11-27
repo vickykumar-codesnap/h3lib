@@ -31,6 +31,7 @@ Python geospatial indexing SDK built on [Uber H3](https://h3geo.org/) (via [h3-p
 - **Spatial queries** — `query_disk`, `query_polygon`, `query_edges_from_cell`, `query_vertexes_from_cell`
 - **Default stores** — SQLite (stdlib), DuckDB (community H3 extension)
 - **Optional stores** — PostgreSQL (PostGIS + h3-pg), MySQL, MongoDB
+- **MongoDB H3 integration** — client-side H3 layer (`h3lib[mongodb]`) with multi-resolution indexes, radius/polygon/neighbor queries, and aggregation builders (`MongoH3`, `MongoH3Async`)
 - **Optional cache** — Redis if URL/client provided, otherwise in-memory
 - **DB extensions** — auto `CREATE EXTENSION` / DuckDB `INSTALL` when possible
 - **CI** — Ubuntu / macOS / Windows × Python 3.10–3.14
@@ -69,6 +70,7 @@ pip install -e ".[redis]"      # Redis cache
 pip install -e ".[postgres]"   # PostgreSQL / PostGIS / h3-pg
 pip install -e ".[mysql]"
 pip install -e ".[mongo]"
+pip install -e ".[mongodb]"   # MongoDB H3 integration (MongoH3)
 pip install -e ".[dev]"        # pytest, ruff, mypy
 pip install -e ".[all]"
 ```
@@ -76,7 +78,7 @@ pip install -e ".[all]"
 Docs site locally:
 
 ```bash
-pip install -r requirements-docs.txt
+pip install -r requirements.txt
 mkdocs serve
 ```
 

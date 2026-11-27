@@ -38,4 +38,16 @@ Public exports from `import h3lib`:
 
 Optional backends (`PostgresStore`, `MySQLStore`, `MongoStore`, `RedisCache`) load lazily on first access.
 
+## Integrations (`h3lib.integrations`)
+
+Database H3 facades with a consistent API (import the one you need; each is isolated):
+
+- `h3lib.integrations.mongodb`: `MongoH3`, `MongoH3Async`, `H3StorageConfig` (see the MongoDB H3 guide).
+- `h3lib.integrations.postgres`: `PostgresH3` (thin facade over the existing `PostgresStore`).
+
+```python
+from h3lib.integrations.mongodb import MongoH3
+from h3lib.integrations.postgres import PostgresH3
+```
+
 Version: `h3lib.__version__` → `0.1.0`

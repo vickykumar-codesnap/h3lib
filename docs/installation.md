@@ -68,7 +68,7 @@ with open_client("sqlite") as c:
 ## Docs site (local)
 
 ```bash
-pip install -r requirements-docs.txt
+pip install -r requirements.txt
 mkdocs serve
 # open http://127.0.0.1:8000
 ```
