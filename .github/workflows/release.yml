@@ -19,6 +19,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Resolve version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
       - name: Build sdist and wheel
         run: |
           python -m pip install --upgrade pip build
@@ -40,20 +43,20 @@ jobs:
             ### Install
 
             ```bash
-            pip install https://github.com/vickykumar7125/h3lib/releases/download/${{ github.ref_name }}/h3lib-0.1.0-py3-none-any.whl
+            pip install https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/h3lib-${{ env.version }}-py3-none-any.whl
             ```
 
             Or from source:
 
             ```bash
-            pip install git+https://github.com/vickykumar7125/h3lib.git@${{ github.ref_name }}
+            pip install git+https://github.com/${{ github.repository }}.git@${{ github.ref_name }}
             ```
 
             ### Artifacts
 
-            - `h3lib-*-py3-none-any.whl` — wheel
-            - `h3lib-*.tar.gz` — source distribution
+            - `h3lib-${{ env.version }}-py3-none-any.whl` — wheel
+            - `h3lib-${{ env.version }}.tar.gz` — source distribution
 
-            Docs: https://github.com/vickykumar7125/h3lib#readme
+            Docs: https://github.com/${{ github.repository }}#readme
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
