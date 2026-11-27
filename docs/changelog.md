@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1
+
+- MongoDB H3 performance and tuning: filtered compound indexes
+  (`create_filtered_index`), compact int64 cell storage (`store_int`), server-side
+  `$near` (`find_nearest`), `explain()` helper, async `to_thread` bulk prepare,
+  auto chunk sizing, and flow-control/pool/compression options on `from_uri`.
+- More cached H3 core ops (resolution, area, center-child, grid path) and
+  tuple-returning cached helpers (no list copies internally).
+- Consistent `PostgresH3` / `MySQLH3` / `DuckDBH3` facades share the H3 core.
+
 ## 0.2.0
 
 - MongoDB H3 integration (`h3lib[mongodb]`): client-side H3 layer with

@@ -68,14 +68,24 @@ def analyze_file(path: Path) -> dict:
 
 def main() -> None:
     files = sorted(
-        [p for p in DOCS.rglob("*") if p.suffix.lower() in {".md", ".mdx"} and p.name != "README.md"]
+        [
+            p
+            for p in DOCS.rglob("*")
+            if p.suffix.lower() in {".md", ".mdx"} and p.name != "README.md"
+        ]
     )
     pages = [analyze_file(p) for p in files]
 
     by_section: dict[str, list] = defaultdict(list)
     for p in pages:
         by_section[p["section"]].append(
-            {"title": p["title"], "path": p["path"], "url": p["url"], "funcs": p["n_api_functions"], "words": p["words"]}
+            {
+                "title": p["title"],
+                "path": p["path"],
+                "url": p["url"],
+                "funcs": p["n_api_functions"],
+                "words": p["words"],
+            }
         )
 
     all_funcs = []
@@ -90,11 +100,7 @@ def main() -> None:
             ext_counter[host] += 1
 
     # Map API pages specially
-    api_catalog = {
-        p["path"]: p["api_functions"]
-        for p in pages
-        if p["section"] == "api"
-    }
+    api_catalog = {p["path"]: p["api_functions"] for p in pages if p["section"] == "api"}
 
     report = {
         "source": "https://h3geo.org/docs (content from github.com/uber/h3 website/docs)",
@@ -117,7 +123,9 @@ def main() -> None:
         },
     }
     OUT.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(f"pages={len(pages)} funcs={len(set(all_funcs))} sections={dict((k,len(v)) for k,v in by_section.items())}")
+    print(
+        f"pages={len(pages)} funcs={len(set(all_funcs))} sections={dict((k, len(v)) for k, v in by_section.items())}"
+    )
     print("API pages:")
     for path, funcs in api_catalog.items():
         print(f"  {path}: {len(funcs)} -> {funcs}")

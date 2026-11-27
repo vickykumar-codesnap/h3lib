@@ -104,14 +104,29 @@ class H3DocumentStore:
         collection: Any,
         config: H3StorageConfig | None = None,
         *,
-        chunk_size: int = 1000,
+        chunk_size: int | None = None,
+        max_workers: int = 1,
     ) -> None:
         self.collection = collection
         self.config = config or H3StorageConfig()
-        self.chunk_size = max(1, int(chunk_size))
+        # chunk_size=None -> auto-size per batch (see auto_chunk_size).
+        self.chunk_size = max(1, int(chunk_size)) if chunk_size else None
+        self.max_workers = max(1, int(max_workers))
 
     def prepare(self, document: Mapping[str, Any], **coords: Any) -> dict[str, Any]:
         return apply_to_document(dict(document), self.config, **coords)
+
+    def _prepare_chunk(self, batch: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        """Prepare a chunk, optionally in parallel threads (H3 field generation)."""
+        if self.max_workers > 1 and len(batch) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+                return list(pool.map(self.prepare, batch))
+        return [self.prepare(doc) for doc in batch]
+
+    def _size(self, n: int) -> int:
+        return self.chunk_size or auto_chunk_size(n)
 
     def insert_one(self, document: Mapping[str, Any], **coords: Any) -> Any:
         prepared = self.prepare(document, **coords)
@@ -119,8 +134,9 @@ class H3DocumentStore:
 
     def insert_many(self, documents: Sequence[Mapping[str, Any]], *, ordered: bool = False) -> Any:
         result: Any = None
-        for batch in _chunk(documents, self.chunk_size):
-            prepared = [self.prepare(doc) for doc in batch]
+        size = self._size(len(documents))
+        for batch in _chunk(documents, size):
+            prepared = self._prepare_chunk(batch)
             result = self.collection.insert_many(prepared, ordered=ordered)
         return result
 
@@ -151,10 +167,10 @@ class H3DocumentStore:
         from pymongo import UpdateOne  # local import: pymongo is optional
 
         result: Any = None
-        for batch in _chunk(documents, self.chunk_size):
+        size = self._size(len(documents))
+        for batch in _chunk(documents, size):
             ops = []
-            for doc in batch:
-                prepared = self.prepare(doc)
+            for prepared in self._prepare_chunk(batch):
                 key = prepared.get(key_field)
                 if key is None:
                     raise SchemaError(f"document missing key field '{key_field}' for upsert")
@@ -173,3 +189,14 @@ def iter_resolutions(config: H3StorageConfig) -> Iterable[int]:
 def _chunk(items: Sequence[Any], size: int) -> Iterable[Sequence[Any]]:
     for start in range(0, len(items), size):
         yield items[start : start + size]
+
+
+def auto_chunk_size(n: int) -> int:
+    """Pick a batch size from the input size to balance round-trips and memory."""
+    if n <= 500:
+        return 500
+    if n <= 5_000:
+        return 1_000
+    if n <= 50_000:
+        return 2_000
+    return 5_000

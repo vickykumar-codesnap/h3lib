@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-__all__ = ["PostgresH3", "MongoH3", "MongoH3Async"]
+__all__ = ["PostgresH3", "MySQLH3", "DuckDBH3", "MongoH3", "MongoH3Async"]
 
 
 def __getattr__(name: str) -> Any:
@@ -26,4 +26,12 @@ def __getattr__(name: str) -> Any:
         from h3lib.integrations.postgres import PostgresH3
 
         return PostgresH3
+    if name == "MySQLH3":
+        from h3lib.integrations.mysql import MySQLH3
+
+        return MySQLH3
+    if name == "DuckDBH3":
+        from h3lib.integrations.duckdb import DuckDBH3
+
+        return DuckDBH3
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

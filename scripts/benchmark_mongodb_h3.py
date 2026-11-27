@@ -81,24 +81,31 @@ def main() -> None:
         h3.find_nearby(*CENTER, args.radius_km, res, use_geo=True)
 
         # 3) Query latency: H3 coverage vs 2dsphere.
-        h3_mean, h3_sd = _timed(
-            lambda: h3.find_nearby(*CENTER, args.radius_km, res), args.runs
-        )
+        h3_mean, h3_sd = _timed(lambda: h3.find_nearby(*CENTER, args.radius_km, res), args.runs)
         geo_mean, geo_sd = _timed(
             lambda: h3.find_nearby(*CENTER, args.radius_km, res, use_geo=True), args.runs
         )
         h3_n = len(h3.find_nearby(*CENTER, args.radius_km, res))
         geo_n = len(h3.find_nearby(*CENTER, args.radius_km, res, use_geo=True))
+
+        # 4) Lean path: projection (only _id) + explicit index hint -> data-flow
+        #    compression; approaches the round-trip floor.
+        lean = dict(projection={"_id": 1}, hint=f"h3_r{res}")
+        lean_mean, lean_sd = _timed(
+            lambda: h3.find_nearby(*CENTER, args.radius_km, res, **lean), args.runs
+        )
+        lean_n = len(h3.find_nearby(*CENTER, args.radius_km, res, **lean))
     finally:
         h3.collection().drop()
         h3.close()
 
     print(f"dataset size            : {args.n}")
     print(f"radius / resolution     : {args.radius_km} km @ r{res}")
-    print(f"H3 index generation     : {gen_rate:,.0f} docs/s ({gen_s*1000:.1f} ms total)")
-    print(f"bulk insert (with H3)   : {insert_rate:,.0f} docs/s ({insert_s*1000:.1f} ms total)")
+    print(f"H3 index generation     : {gen_rate:,.0f} docs/s ({gen_s * 1000:.1f} ms total)")
+    print(f"bulk insert (with H3)   : {insert_rate:,.0f} docs/s ({insert_s * 1000:.1f} ms total)")
     print(f"H3 coverage query       : {h3_mean:.2f} ms +/- {h3_sd:.2f} (hits={h3_n})")
     print(f"2dsphere radius query   : {geo_mean:.2f} ms +/- {geo_sd:.2f} (hits={geo_n})")
+    print(f"lean (projection+hint)  : {lean_mean:.2f} ms +/- {lean_sd:.2f} (hits={lean_n})")
 
 
 if __name__ == "__main__":

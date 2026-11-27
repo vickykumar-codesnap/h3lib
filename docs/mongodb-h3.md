@@ -178,7 +178,54 @@ large radius coverages (pure-Python fallback otherwise, identical results).
 Install it with `pip install numpy` for large-radius workloads.
 
 Bulk writes (`insert_many`, `upsert_many`) are chunked (`chunk_size`, default
-1000) to bound memory, and `find_iter` streams large result sets via a cursor.
+auto-sized 500–5000 by input size) to bound memory, and `find_iter` streams large
+result sets via a cursor. Async bulk writes prepare documents in worker threads
+(`asyncio.to_thread`) so H3 CPU overlaps I/O, and chunk queries run concurrently.
+
+### Query-planning knobs (`H3StorageConfig`)
+
+- `max_in_cells` (default `5000`): cap on `$in` size; above it, radius/polygon
+  queries switch to `2dsphere` (`auto_geo=True`) and cell-set queries chunk.
+- `auto_geo` (default `True`): enable the automatic `2dsphere` switch.
+- `store_int` (default `False`): store cells as int64 (8 bytes) instead of hex
+  strings for a more compact wire format on large results/`$in`.
+
+### Client options (`from_uri`)
+
+```python
+h3 = MongoH3.from_uri(
+    "mongodb://host:27017", "geo", collection="places",
+    compressors=["zlib"],      # wire compression for remote/high-latency links
+    max_pool_size=50, min_pool_size=5,
+    max_idle_time_ms=60000, wait_queue_timeout_ms=5000,
+    retry_writes=True, read_preference="secondaryPreferred",
+)
+```
+
+### Indexes for filtered queries
+
+```python
+h3.create_indexes(extra_fields=[("category", 1), ("created_at", -1)])
+# or a specific resolution:
+h3.create_filtered_index(9, [("category", 1), ("created_at", -1)])
+```
+
+Compound `(h3.rN, category, created_at)` indexes let radius/cell queries that also
+filter by category/time be fully covered.
+
+### Nearest and query plans
+
+```python
+h3.find_nearest(lat, lng, limit=10, max_distance_km=5)   # server-side $near
+plan = h3.explain({h3.config.field + ".r9": {"$exists": True}})  # verify index use
+```
+
+### Caching
+
+The H3 core caches pure operations (grid disk/ring, children/parent, cell center,
+boundary, resolution, area, grid path, radius coverage) with bounded LRU caches, so
+repeated spatial queries skip recomputation. If `numpy` is installed it vectorizes
+the exact distance filter for large radius coverages (identical results).
 
 ## Limitations
 

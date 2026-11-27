@@ -53,6 +53,17 @@ class IndexManager:
         keys.extend(extra_fields)
         return self.collection.create_index(keys)
 
+    def filtered_index(self, resolution: int, extra_fields: Sequence[tuple[str, int]]) -> str:
+        """Compound index at a specific resolution for filtered spatial queries.
+
+        Example: ``filtered_index(9, [("category", 1), ("created_at", -1)])``
+        creates ``{h3.r9: 1, category: 1, created_at: -1}`` so radius/cell queries
+        that also filter by category/time are fully covered by the index.
+        """
+        keys: list[tuple[str, int]] = [(f"{self.config.field}.r{resolution}", 1)]
+        keys.extend(extra_fields)
+        return self.collection.create_index(keys)
+
     def geo_index(self) -> str:
         """Native ``2dsphere`` index on the GeoJSON location field."""
         return self.collection.create_index(
@@ -66,13 +77,25 @@ class IndexManager:
             name=f"h3_{time_field}",
         )
 
-    def ensure_default(self, *, geo: bool = True, time_field: str | None = None) -> list[str]:
-        """Create the recommended default index set. Returns created index names."""
+    def ensure_default(
+        self,
+        *,
+        geo: bool = True,
+        time_field: str | None = None,
+        extra_fields: Sequence[tuple[str, int]] | None = None,
+    ) -> list[str]:
+        """Create the recommended default index set. Returns created index names.
+
+        When ``extra_fields`` is given, a compound ``(h3.rN, *extra_fields)``
+        index is added for filtered spatial queries.
+        """
         created = self.resolution_indexes()
         if geo:
             created.append(self.geo_index())
         if time_field:
             created.append(self.time_compound_index(time_field))
+        if extra_fields:
+            created.append(self.compound_index(extra_fields))
         return created
 
     def list_indexes(self) -> list[dict[str, Any]]:

@@ -44,10 +44,17 @@ Database H3 facades with a consistent API (import the one you need; each is isol
 
 - `h3lib.integrations.mongodb`: `MongoH3`, `MongoH3Async`, `H3StorageConfig` (see the MongoDB H3 guide).
 - `h3lib.integrations.postgres`: `PostgresH3` (thin facade over the existing `PostgresStore`).
+- `h3lib.integrations.mysql`: `MySQLH3` (thin facade over the existing `MySQLStore`).
+- `h3lib.integrations.duckdb`: `DuckDBH3` (thin facade over the existing `DuckDBStore`).
+
+The SQL-store facades (`PostgresH3`, `MySQLH3`, `DuckDBH3`) share the same H3
+method surface via a common mixin and only differ in CRUD delegation.
 
 ```python
 from h3lib.integrations.mongodb import MongoH3
 from h3lib.integrations.postgres import PostgresH3
+from h3lib.integrations.mysql import MySQLH3
+from h3lib.integrations.duckdb import DuckDBH3
 ```
 
 Version: `h3lib.__version__` → `0.1.0`

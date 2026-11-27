@@ -97,3 +97,35 @@ def test_invalid_cell():
     with pytest.raises(InvalidH3IndexError):
         core.cell_to_latlng("not-a-cell")
     assert core.is_valid_cell("not-a-cell") is False
+
+
+def test_core_caches_repeated_calls():
+    cell = core.latlng_to_cell(*SF, 9)
+    core._grid_disk_cached.cache_clear()
+    core.cell_to_latlng.cache_clear()
+    a = core.grid_disk(cell, 2)
+    b = core.grid_disk(cell, 2)
+    assert a == b
+    assert core._grid_disk_cached.cache_info().hits >= 1
+    # cell_to_latlng cached (used heavily by radius/heatmap)
+    core.cell_to_latlng(cell)
+    core.cell_to_latlng(cell)
+    assert core.cell_to_latlng.cache_info().hits >= 1
+
+
+def test_more_core_caches():
+    cell = core.latlng_to_cell(*SF, 9)
+    core.get_resolution.cache_clear()
+    core._grid_path_cached.cache_clear()
+    core.cell_to_center_child.cache_clear()
+    assert core.get_resolution(cell) == 9 and core.get_resolution(cell) == 9
+    assert core.get_resolution.cache_info().hits >= 1
+    p = core.cell_to_parent(cell, 7)
+    # grid_path requires same resolution; use two r9 cells
+    neighbor = core.grid_disk(cell, 1)[1]
+    a = core.grid_path_cells(cell, neighbor)
+    b = core.grid_path_cells(cell, neighbor)
+    assert a == b and core._grid_path_cached.cache_info().hits >= 1
+    c1 = core.cell_to_center_child(p, 9)
+    c2 = core.cell_to_center_child(p, 9)
+    assert c1 == c2 and core.cell_to_center_child.cache_info().hits >= 1

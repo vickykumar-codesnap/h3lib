@@ -22,7 +22,7 @@ def test_in_cells_and_neighbors():
     cell = core.latlng_to_cell(*SF, 9)
     disk = core.grid_disk(cell, 1)
     flt = qb.in_cells(disk, 9)
-    assert flt["h3.r9"]["$in"] == disk
+    assert flt["h3.r9"]["$in"] == list(disk)
     nflt = qb.neighbors(cell, 1)
     assert set(nflt["h3.r9"]["$in"]) == set(disk)
 
@@ -130,3 +130,22 @@ def test_in_cells_chunked():
     parts = qb.in_cells_chunked([cell] * 5, 9)
     assert len(parts) == 3
     assert all("$in" in p["h3.r9"] for p in parts)
+
+
+def test_encode_list_cached():
+    from h3lib.integrations.mongodb.queries import _encode_list_cached
+
+    _encode_list_cached.cache_clear()
+    cells = (core.latlng_to_cell(*SF, 9),)
+    a = _encode_list_cached(cells, False)
+    b = _encode_list_cached(cells, False)
+    assert a == b
+    assert _encode_list_cached.cache_info().hits >= 1
+
+
+def test_find_kw_hint_passthrough():
+    from h3lib.integrations.mongodb.async_client import MongoH3Async
+    from h3lib.integrations.mongodb.client import MongoH3
+
+    assert MongoH3._find_kw({"hint": "h3_r9"})["hint"] == "h3_r9"
+    assert MongoH3Async._kw({"hint": "h3_r9"})["hint"] == "h3_r9"

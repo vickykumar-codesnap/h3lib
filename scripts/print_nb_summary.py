@@ -1,7 +1,9 @@
 import json
 from pathlib import Path
 
-r = json.loads(Path(r"d:\OfficeWork\h3-lib\scripts\h3_notebooks_analysis.json").read_text(encoding="utf-8"))
+r = json.loads(
+    Path(r"d:\OfficeWork\h3-lib\scripts\h3_notebooks_analysis.json").read_text(encoding="utf-8")
+)
 for nb in r["notebooks"]:
     print("=" * 70)
     print(nb["path"])

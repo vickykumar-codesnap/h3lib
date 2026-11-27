@@ -271,14 +271,16 @@ class PostgresStore(Store):
                     rows,
                 )
         else:
-            rows = [(cell, dumps_payload(payload)) for cell, payload in items.items()]
+            rows_basic = [
+                (cell, dumps_payload(payload)) for cell, payload in items.items()
+            ]
             with self._conn.cursor() as cur:
                 cur.executemany(
                     f"""
                     INSERT INTO {self._qtable} (cell, payload) VALUES (%s, %s::jsonb)
                     ON CONFLICT (cell) DO UPDATE SET payload = EXCLUDED.payload
                     """,
-                    rows,
+                    rows_basic,
                 )
         self._conn.commit()
 

@@ -65,7 +65,9 @@ def _cells_in_radius_cached(
     return tuple(_filter_within(candidates, lat, lng, radius_km))
 
 
-def _filter_within(candidates: list[str], lat: float, lng: float, radius_km: float) -> list[str]:
+def _filter_within(
+    candidates: Sequence[str], lat: float, lng: float, radius_km: float
+) -> list[str]:
     """Keep candidate cells whose center is within ``radius_km``.
 
     Uses NumPy to vectorize the great-circle distance when it is installed and the

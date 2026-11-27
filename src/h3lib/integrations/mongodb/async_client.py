@@ -7,6 +7,7 @@ two never diverge. Requires ``pymongo`` >= 4.9.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -15,7 +16,11 @@ from h3lib.integrations.mongodb._deps import has_async_client, require_pymongo
 from h3lib.integrations.mongodb.aggregations import AggregationBuilder
 from h3lib.integrations.mongodb.indexing import IndexManager
 from h3lib.integrations.mongodb.queries import QueryBuilder
-from h3lib.integrations.mongodb.storage import H3StorageConfig, apply_to_document
+from h3lib.integrations.mongodb.storage import (
+    H3StorageConfig,
+    apply_to_document,
+    auto_chunk_size,
+)
 
 
 class MongoH3Async:
@@ -30,6 +35,7 @@ class MongoH3Async:
         *,
         collection: str | None = None,
         config: H3StorageConfig | None = None,
+        chunk_size: int | None = None,
     ) -> None:
         pymongo = require_pymongo()
         if not has_async_client(pymongo):
@@ -40,6 +46,7 @@ class MongoH3Async:
         self.database = database
         self.config = config or H3StorageConfig()
         self._collection_name = collection
+        self.chunk_size = max(1, int(chunk_size)) if chunk_size else None
         self.queries = QueryBuilder(self.config)
         self.aggregations = AggregationBuilder(self.config)
 
@@ -51,11 +58,33 @@ class MongoH3Async:
         *,
         collection: str | None = None,
         config: H3StorageConfig | None = None,
+        chunk_size: int | None = None,
+        compressors: Sequence[str] | None = None,
+        max_pool_size: int | None = None,
+        min_pool_size: int | None = None,
+        max_idle_time_ms: int | None = None,
+        wait_queue_timeout_ms: int | None = None,
+        retry_writes: bool | None = None,
+        read_preference: Any = None,
         **client_kwargs: Any,
     ) -> MongoH3Async:
         pymongo = require_pymongo()
+        if compressors is not None:
+            client_kwargs.setdefault("compressors", list(compressors))
+        if max_pool_size is not None:
+            client_kwargs.setdefault("maxPoolSize", max_pool_size)
+        if min_pool_size is not None:
+            client_kwargs.setdefault("minPoolSize", min_pool_size)
+        if max_idle_time_ms is not None:
+            client_kwargs.setdefault("maxIdleTimeMS", max_idle_time_ms)
+        if wait_queue_timeout_ms is not None:
+            client_kwargs.setdefault("waitQueueTimeoutMS", wait_queue_timeout_ms)
+        if retry_writes is not None:
+            client_kwargs.setdefault("retryWrites", retry_writes)
+        if read_preference is not None:
+            client_kwargs.setdefault("readPreference", read_preference)
         client = pymongo.AsyncMongoClient(uri, **client_kwargs)
-        obj = cls(client[database], collection=collection, config=config)
+        obj = cls(client[database], collection=collection, config=config, chunk_size=chunk_size)
         obj._owns_client = True
         obj._client = client
         return obj
@@ -73,6 +102,36 @@ class MongoH3Async:
 
     def index_manager(self, collection: str | None = None) -> IndexManager:
         return IndexManager(self._col(collection), self.config)
+
+    def create_indexes(
+        self,
+        *,
+        collection: str | None = None,
+        geo: bool = True,
+        time_field: str | None = None,
+        extra_fields: Sequence[tuple[str, int]] | None = None,
+    ) -> list[str]:
+        return self.index_manager(collection).ensure_default(
+            geo=geo, time_field=time_field, extra_fields=extra_fields
+        )
+
+    def create_filtered_index(
+        self,
+        resolution: int,
+        extra_fields: Sequence[tuple[str, int]],
+        *,
+        collection: str | None = None,
+    ) -> str:
+        return self.index_manager(collection).filtered_index(resolution, extra_fields)
+
+    async def explain(
+        self,
+        filter_doc: Mapping[str, Any],
+        *,
+        collection: str | None = None,
+        projection: Mapping[str, Any] | None = None,
+    ) -> Any:
+        return await self._col(collection).find(filter_doc, projection).explain()
 
     # -- H3 core (sync, shared) --------------------------------------------
     latlng_to_cell = staticmethod(core.latlng_to_cell)
@@ -97,7 +156,7 @@ class MongoH3Async:
     cells_in_radius = staticmethod(geometry.cells_in_radius)
 
     def neighbors(self, cell: str, k: int = 1) -> list[str]:
-        return core.grid_disk(cell, k)
+        return list(core.grid_disk(cell, k))
 
     # -- storage (async) ----------------------------------------------------
     async def insert_one(
@@ -113,8 +172,20 @@ class MongoH3Async:
         collection: str | None = None,
         ordered: bool = False,
     ) -> Any:
-        prepared = [self._prepare(d) for d in documents]
-        return await self._col(collection).insert_many(prepared, ordered=ordered)
+        docs = list(documents)
+        if not docs:
+            return None
+        size = self.chunk_size or auto_chunk_size(len(docs))
+        chunks = [docs[i : i + size] for i in range(0, len(docs), size)]
+
+        async def insert_chunk(chunk: Sequence[Mapping[str, Any]]) -> Any:
+            # Prepare (H3 CPU) in a worker thread so it overlaps the I/O of
+            # other chunks instead of blocking the event loop.
+            prepared = await asyncio.to_thread(lambda: [self._prepare(d) for d in chunk])
+            return await self._col(collection).insert_many(prepared, ordered=ordered)
+
+        results = await asyncio.gather(*(insert_chunk(chunk) for chunk in chunks))
+        return results[-1] if results else None
 
     async def upsert_many(
         self,
@@ -123,15 +194,29 @@ class MongoH3Async:
         collection: str | None = None,
         key_field: str = "_id",
     ) -> Any:
-        if not documents:
+        docs = list(documents)
+        if not docs:
             return None
         from pymongo import UpdateOne
 
-        ops = []
-        for doc in documents:
-            prepared = self._prepare(doc)
-            ops.append(UpdateOne({key_field: prepared[key_field]}, {"$set": prepared}, upsert=True))
-        return await self._col(collection).bulk_write(ops, ordered=False)
+        size = self.chunk_size or auto_chunk_size(len(docs))
+        chunks = [docs[i : i + size] for i in range(0, len(docs), size)]
+
+        def build_ops(chunk: Sequence[Mapping[str, Any]]) -> list[Any]:
+            ops = []
+            for doc in chunk:
+                prepared = self._prepare(doc)
+                ops.append(
+                    UpdateOne({key_field: prepared[key_field]}, {"$set": prepared}, upsert=True)
+                )
+            return ops
+
+        async def upsert_chunk(chunk: Sequence[Mapping[str, Any]]) -> Any:
+            ops = await asyncio.to_thread(build_ops, chunk)
+            return await self._col(collection).bulk_write(ops, ordered=False)
+
+        results = await asyncio.gather(*(upsert_chunk(chunk) for chunk in chunks))
+        return results[-1] if results else None
 
     def _prepare(
         self, document: Mapping[str, Any], *, lat: float | None = None, lng: float | None = None
@@ -148,8 +233,11 @@ class MongoH3Async:
         skip: int,
         projection: Mapping[str, Any] | None,
         sort: Sequence[tuple[str, int]] | None,
+        hint: Any = None,
     ) -> list[dict[str, Any]]:
         cur = self._col(collection).find(filter_doc, projection)
+        if hint is not None:
+            cur = cur.hint(hint)
         if skip:
             cur = cur.skip(skip)
         if sort:
@@ -189,7 +277,7 @@ class MongoH3Async:
 
     async def _find_cells(
         self,
-        cells: list[str],
+        cells: Sequence[str],
         resolution: int,
         *,
         collection: str | None,
@@ -201,15 +289,19 @@ class MongoH3Async:
             return await self._find(
                 self.queries.in_cells(cells, resolution), collection=collection, **find_kw
             )
-        out: list[dict[str, Any]] = []
-        for i in range(0, len(cells), size):
-            chunk = cells[i : i + size]
-            out.extend(
-                await self._find(
-                    self.queries.in_cells(chunk, resolution), collection=collection, **find_kw
+        chunks = [cells[i : i + size] for i in range(0, len(cells), size)]
+        # Run chunk queries concurrently; MongoDB's async client multiplexes them.
+        results = await asyncio.gather(
+            *(
+                self._find(
+                    self.queries.in_cells(chunk, resolution),
+                    collection=collection,
+                    **find_kw,
                 )
+                for chunk in chunks
             )
-        return out
+        )
+        return [doc for result in results for doc in result]
 
     async def find_nearby(
         self,
@@ -223,6 +315,7 @@ class MongoH3Async:
         limit: int | None = None,
         skip: int = 0,
         projection: Mapping[str, Any] | None = None,
+        hint: Any = None,
     ) -> list[dict[str, Any]]:
         flt = (
             self.queries.radius_geo(lat, lng, radius_km)
@@ -230,7 +323,34 @@ class MongoH3Async:
             else self.queries.radius_h3(lat, lng, radius_km, resolution)
         )
         return await self._find(
-            flt, collection=collection, limit=limit, skip=skip, projection=projection, sort=None
+            flt,
+            collection=collection,
+            limit=limit,
+            skip=skip,
+            projection=projection,
+            sort=None,
+            hint=hint,
+        )
+
+    async def find_nearest(
+        self,
+        lat: float,
+        lng: float,
+        *,
+        collection: str | None = None,
+        limit: int = 10,
+        max_distance_km: float | None = None,
+        projection: Mapping[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """True nearest documents via server-side ``$near`` (requires 2dsphere)."""
+        near: dict[str, Any] = {
+            "$geometry": {"type": "Point", "coordinates": [float(lng), float(lat)]}
+        }
+        if max_distance_km is not None:
+            near["$maxDistance"] = max_distance_km * 1000.0
+        flt = {self.config.location_field: {"$near": near}}
+        return await self._find(
+            flt, collection=collection, limit=limit, skip=0, projection=projection, sort=None
         )
 
     async def find_in_polygon(
@@ -309,4 +429,5 @@ class MongoH3Async:
             "skip": kw.get("skip", 0),
             "projection": kw.get("projection"),
             "sort": kw.get("sort"),
+            "hint": kw.get("hint"),
         }

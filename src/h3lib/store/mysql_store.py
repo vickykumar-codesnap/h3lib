@@ -192,7 +192,7 @@ class MySQLStore(Store):
             return
         with self._conn.cursor() as cur:
             if self._spatial_enabled:
-                rows = []
+                rows: list[tuple[str, str, str | None]] = []
                 for cell, payload in items.items():
                     raw = dumps_payload(payload)
                     centroid = self._centroid_from_payload(payload)
@@ -226,13 +226,15 @@ class MySQLStore(Store):
                             (cell, raw),
                         )
             else:
-                rows = [(cell, dumps_payload(payload)) for cell, payload in items.items()]
+                simple_rows = [
+                    (cell, dumps_payload(payload)) for cell, payload in items.items()
+                ]
                 cur.executemany(
                     f"""
                     INSERT INTO {self._qtable} (cell, payload) VALUES (%s, CAST(%s AS JSON))
                     ON DUPLICATE KEY UPDATE payload = VALUES(payload)
                     """,
-                    rows,
+                    simple_rows,
                 )
 
     def close(self) -> None:

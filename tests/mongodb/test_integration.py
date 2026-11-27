@@ -95,6 +95,25 @@ def test_indexes_created(h3):
     assert any("r" in n for n in existing)
 
 
+def test_find_nearest_explain_filtered_index():
+    if not _mongo_available():
+        pytest.skip(f"MongoDB not reachable at {MONGO_URI}")
+    client = MongoH3.from_uri(MONGO_URI, DB, collection=COLL + "_near")
+    try:
+        client.collection().drop()
+        client.create_indexes(geo=True)
+        client.create_filtered_index(9, [("category", 1)])
+        client.insert_one({"name": "near", "category": "x"}, lat=SF[0], lng=SF[1])
+        client.insert_one({"name": "far", "category": "y"}, lat=SF[0] + 5, lng=SF[1] + 5)
+        near = client.find_nearest(SF[0], SF[1], limit=3)
+        assert any(d["name"] == "near" for d in near)
+        plan = client.explain({f"{client.config.field}.r9": {"$exists": True}})
+        assert "queryPlanner" in plan or "executionStats" in plan
+    finally:
+        client.collection().drop()
+        client.close()
+
+
 def test_auto_geo_and_chunked_cells():
     if not _mongo_available():
         pytest.skip(f"MongoDB not reachable at {MONGO_URI}")
@@ -127,14 +146,26 @@ def test_async_crud():
         pytest.skip(f"MongoDB not reachable at {MONGO_URI}")
 
     async def run():
-        client = MongoH3Async.from_uri(MONGO_URI, DB, collection=COLL + "_async")
+        client = MongoH3Async.from_uri(MONGO_URI, DB, collection=COLL + "_async", chunk_size=2)
         try:
             await client.database[COLL + "_async"].drop()
-            await client.insert_one({"name": "A"}, lat=SF[0], lng=SF[1])
+            # chunk_size=2 -> 3 docs exercise the parallel chunked insert path
+            await client.insert_many(
+                [
+                    {"name": "A", "lat": SF[0], "lng": SF[1]},
+                    {"name": "B", "lat": SF[0] + 0.01, "lng": SF[1]},
+                    {"name": "C", "lat": SF[0] + 0.02, "lng": SF[1]},
+                ]
+            )
             res = client.config.resolutions[0]
             cell = client.latlng_to_cell(*SF, res)
             found = await client.find_in_cell(cell)
-            assert found and found[0]["name"] == "A"
+            assert any(d["name"] == "A" for d in found)
+            all_docs = await client.find_in_cells(
+                [client.latlng_to_cell(SF[0] + i * 0.01, SF[1], res) for i in range(3)],
+                res,
+            )
+            assert len(all_docs) == 3  # chunked parallel find merges all
             await client.database[COLL + "_async"].drop()
         finally:
             await client.close()

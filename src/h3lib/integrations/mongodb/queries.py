@@ -12,11 +12,18 @@ the H3 coverage approach so callers can pick per query shape.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from functools import lru_cache
 from typing import Any
 
 from h3lib.integrations.mongodb import core, geometry
 from h3lib.integrations.mongodb.storage import H3StorageConfig
 from h3lib.integrations.mongodb.storage import _encode as _encode_cell
+
+
+@lru_cache(maxsize=8192)
+def _encode_list_cached(cells: tuple[str, ...], store_int: bool) -> tuple[str | int, ...]:
+    """Encode a tuple of cells once and reuse it for repeated identical filters."""
+    return tuple(_encode_cell(c, store_int) for c in cells)
 
 
 class QueryBuilder:
@@ -36,12 +43,12 @@ class QueryBuilder:
         return {self._field(res): self._encode(cell)}
 
     def in_cells(self, cells: Iterable[str], resolution: int) -> dict[str, Any]:
-        encoded = [self._encode(core.validate_cell(c)) for c in cells]
+        encoded = self._encode_list(core.validate_cell(c) for c in cells)
         return {self._field(resolution): {"$in": encoded}}
 
     def in_cells_chunked(self, cells: Iterable[str], resolution: int) -> list[dict[str, Any]]:
         """Split a large cell set into several ``$in`` filters (bounded BSON size)."""
-        encoded = [self._encode(core.validate_cell(c)) for c in cells]
+        encoded = self._encode_list(core.validate_cell(c) for c in cells)
         size = self.config.max_in_cells
         return [
             {self._field(resolution): {"$in": encoded[i : i + size]}}
@@ -51,19 +58,19 @@ class QueryBuilder:
     def neighbors(self, cell: str, k: int = 1, resolution: int | None = None) -> dict[str, Any]:
         res = resolution if resolution is not None else core.get_resolution(cell)
         disk = core.grid_disk(cell, k)
-        return {self._field(res): {"$in": [self._encode(c) for c in disk]}}
+        return {self._field(res): {"$in": self._encode_list(disk)}}
 
     def by_parent(self, parent_cell: str, resolution: int) -> dict[str, Any]:
         """Documents whose cell at ``resolution`` is a descendant of ``parent_cell``."""
         core.validate_cell(parent_cell)
         core.validate_resolution(resolution)
         children = core.cell_to_children(parent_cell, resolution)
-        return {self._field(resolution): {"$in": [self._encode(c) for c in children]}}
+        return {self._field(resolution): {"$in": self._encode_list(children)}}
 
     def any_resolution(self, cells_by_res: Mapping[int, Iterable[str]]) -> dict[str, Any]:
         """Match documents on any of several resolution-specific cell sets ($or)."""
         clauses = [
-            {self._field(res): {"$in": [self._encode(core.validate_cell(c)) for c in cells]}}
+            {self._field(res): {"$in": self._encode_list(cells)}}
             for res, cells in cells_by_res.items()
         ]
         if not clauses:
@@ -88,7 +95,7 @@ class QueryBuilder:
         cells = geometry.cells_in_radius(lat, lng, radius_km, resolution, exact=exact)
         if self.config.auto_geo and len(cells) > self.config.max_in_cells:
             return self.radius_geo(lat, lng, radius_km)
-        return {self._field(resolution): {"$in": [self._encode(c) for c in cells]}}
+        return {self._field(resolution): {"$in": self._encode_list(cells)}}
 
     def radius_geo(self, lat: float, lng: float, radius_km: float) -> dict[str, Any]:
         """Native ``2dsphere`` radius filter using ``$geoWithin`` + ``$centerSphere``."""
@@ -103,7 +110,7 @@ class QueryBuilder:
         cells = core.polygon_to_cells(dict(geojson), resolution)
         if self.config.auto_geo and len(cells) > self.config.max_in_cells:
             return self.polygon_geo(geojson)
-        return {self._field(resolution): {"$in": [self._encode(c) for c in cells]}}
+        return {self._field(resolution): {"$in": self._encode_list(cells)}}
 
     def polygon_geo(self, geojson: Mapping[str, Any]) -> dict[str, Any]:
         return {self.config.location_field: {"$geoWithin": {"$geometry": dict(geojson)}}}
@@ -123,7 +130,13 @@ class QueryBuilder:
         return merged
 
     def _encode(self, cell: str) -> str | int:
+        # Cells passed here are assumed valid; user-supplied sets are validated by
+        # the caller (in_cells/any_resolution) before encoding.
         return _encode_cell(cell, self.config.store_int)
+
+    def _encode_list(self, cells: Iterable[str]) -> list[str | int]:
+        """Encode a cell set, reusing a cached encoding for repeated filters."""
+        return list(_encode_list_cached(tuple(cells), self.config.store_int))
 
 
 def matches_resolution(

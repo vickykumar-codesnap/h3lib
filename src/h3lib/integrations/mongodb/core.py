@@ -74,16 +74,22 @@ def latlng_to_cell(lat: float, lng: float, resolution: int) -> str:
     return str(h3.latlng_to_cell(lat_f, lng_f, resolution))
 
 
+@lru_cache(maxsize=8192)
 def cell_to_latlng(cell: str) -> tuple[float, float]:
     validate_cell(cell)
     lat, lng = h3.cell_to_latlng(cell)
     return float(lat), float(lng)
 
 
-def cell_to_boundary(cell: str) -> list[tuple[float, float]]:
-    """Return the cell boundary as a list of (lat, lng) vertices."""
+@lru_cache(maxsize=4096)
+def _cell_to_boundary_cached(cell: str) -> tuple[tuple[float, float], ...]:
     validate_cell(cell)
-    return [(float(lat), float(lng)) for lat, lng in h3.cell_to_boundary(cell)]
+    return tuple((float(lat), float(lng)) for lat, lng in h3.cell_to_boundary(cell))
+
+
+def cell_to_boundary(cell: str) -> tuple[tuple[float, float], ...]:
+    """Return the cell boundary vertices (cached; immutable tuple)."""
+    return _cell_to_boundary_cached(cell)
 
 
 def cell_to_center(cell: str) -> tuple[float, float]:
@@ -91,11 +97,13 @@ def cell_to_center(cell: str) -> tuple[float, float]:
     return cell_to_latlng(cell)
 
 
+@lru_cache(maxsize=8192)
 def get_resolution(cell: str) -> int:
     validate_cell(cell)
     return int(h3.get_resolution(cell))
 
 
+@lru_cache(maxsize=4096)
 def cell_area(cell: str, unit: str = "km^2") -> float:
     validate_cell(cell)
     return float(h3.cell_area(cell, unit))
@@ -117,36 +125,53 @@ def edge_length(cell: str, unit: str = "km") -> float:
     return _avg_edge_length(res, unit)
 
 
+@lru_cache(maxsize=4096)
 def cell_to_parent(cell: str, parent_res: int) -> str:
     validate_cell(cell)
     validate_resolution(parent_res)
     return str(h3.cell_to_parent(cell, parent_res))
 
 
-def cell_to_children(cell: str, child_res: int) -> list[str]:
+@lru_cache(maxsize=2048)
+def _cell_to_children_cached(cell: str, child_res: int) -> tuple[str, ...]:
     validate_cell(cell)
     validate_resolution(child_res)
-    return [str(c) for c in h3.cell_to_children(cell, child_res)]
+    return tuple(str(c) for c in h3.cell_to_children(cell, child_res))
 
 
+def cell_to_children(cell: str, child_res: int) -> tuple[str, ...]:
+    return _cell_to_children_cached(cell, child_res)
+
+
+@lru_cache(maxsize=4096)
 def cell_to_center_child(cell: str, child_res: int) -> str:
     validate_cell(cell)
     validate_resolution(child_res)
     return str(h3.cell_to_center_child(cell, child_res))
 
 
-def grid_disk(cell: str, k: int) -> list[str]:
+@lru_cache(maxsize=2048)
+def _grid_disk_cached(cell: str, k: int) -> tuple[str, ...]:
     validate_cell(cell)
     if k < 0:
         raise ResolutionError(f"grid disk radius k must be >= 0, got {k}")
-    return [str(c) for c in h3.grid_disk(cell, int(k))]
+    return tuple(str(c) for c in h3.grid_disk(cell, int(k)))
 
 
-def grid_ring(cell: str, k: int) -> list[str]:
+def grid_disk(cell: str, k: int) -> tuple[str, ...]:
+    return _grid_disk_cached(cell, k)
+
+
+@lru_cache(maxsize=2048)
+def _grid_ring_cached(cell: str, k: int) -> tuple[str, ...]:
     validate_cell(cell)
     if k < 0:
         raise ResolutionError(f"grid ring radius k must be >= 0, got {k}")
-    return [str(c) for c in h3.grid_ring(cell, int(k))]
+    return tuple(str(c) for c in h3.grid_ring(cell, int(k)))
+
+
+def grid_ring(cell: str, k: int) -> tuple[str, ...]:
+    return _grid_ring_cached(cell, k)
 
 
 def grid_distance(origin: str, target: str) -> int:
@@ -155,10 +180,15 @@ def grid_distance(origin: str, target: str) -> int:
     return int(h3.grid_distance(origin, target))
 
 
-def grid_path_cells(origin: str, target: str) -> list[str]:
+@lru_cache(maxsize=2048)
+def _grid_path_cached(origin: str, target: str) -> tuple[str, ...]:
     validate_cell(origin)
     validate_cell(target)
-    return [str(c) for c in h3.grid_path_cells(origin, target)]
+    return tuple(str(c) for c in h3.grid_path_cells(origin, target))
+
+
+def grid_path_cells(origin: str, target: str) -> tuple[str, ...]:
+    return _grid_path_cached(origin, target)
 
 
 def are_neighbor_cells(a: str, b: str) -> bool:
