@@ -94,6 +94,7 @@ class _FakeCollection:
 
 
 def test_store_auto_chunk_and_parallel_prepare():
+    pytest.importorskip("pymongo")  # upsert_many uses pymongo.UpdateOne
     from h3lib.integrations.mongodb.storage import H3DocumentStore
 
     fake = _FakeCollection()
@@ -110,6 +111,7 @@ def test_store_auto_chunk_and_parallel_prepare():
 
 
 def test_from_uri_accepts_pool_and_compression_options():
+    pytest.importorskip("pymongo")
     from h3lib.integrations.mongodb import MongoH3
 
     client = MongoH3.from_uri(
